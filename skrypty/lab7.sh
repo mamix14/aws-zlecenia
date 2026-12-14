@@ -16,9 +16,8 @@ $AWS ecr describe-repositories --repository-names $ECR >/dev/null 2>&1 || \
   $AWS ecr create-repository --repository-name $ECR --image-tag-mutability IMMUTABLE \
     --image-scanning-configuration scanOnPush=true \
     --tags Key=owner,Value=bd91615 Key=project,Value=zlecenia >/dev/null
-# trzymaj najwyżej 10 obrazów (koszt przechowywania)
-$AWS ecr put-lifecycle-policy --repository-name $ECR --lifecycle-policy-text \
-  '{"rules":[{"rulePriority":1,"description":"max 10 obrazow","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}' >/dev/null
+# Bez reguły cyklu życia: obraz wieloarchitekturowy to indeks + manifesty platform bez tagów;
+# reguła liczona po wszystkich obrazach mogłaby usunąć manifesty używanych tagów.
 $AWS ecr describe-repositories --repository-names $ECR --query 'repositories[0].repositoryUri' --output text
 
 echo "### 2. Dostawca tożsamości OIDC token.actions.githubusercontent.com"

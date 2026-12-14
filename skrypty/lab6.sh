@@ -15,7 +15,7 @@ URL=$(cat .api-url)
 teraz() { date -u +%H:%M:%S; }
 
 echo "### 1. Testy lokalne modułu reguł"
-python3 -m unittest discover -s tests -v 2>&1 | tail -12 || exit 1
+python3 -m unittest discover -s tests -v 2>&1 || exit 1
 
 echo; echo "### 2. Wdrożenie funkcji przetwarzającej (handler + reguly.py)"
 rm -f /tmp/bd91615-worker.zip
@@ -59,6 +59,8 @@ KONTO=$($AWS sts get-caller-identity --query Account --output text)
 read -r AK SK ST <<<"$($AWS sts assume-role --role-arn arn:aws:iam::$KONTO:role/bd91615-czytelnik-input \
   --role-session-name lab6-probka --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)"
 mkdir -p pobrane wyniki
-AWS_ACCESS_KEY_ID=$AK AWS_SECRET_ACCESS_KEY=$SK AWS_SESSION_TOKEN=$ST AWS_PROFILE= \
+rm -f pobrane/zlecenia.csv   # bez starej kopii — próbka musi przyjść z S3
+env -u AWS_PROFILE AWS_ACCESS_KEY_ID=$AK AWS_SECRET_ACCESS_KEY=$SK AWS_SESSION_TOKEN=$ST \
   $AWS s3 cp --no-progress s3://bd91615-zlecenia-dane/bd91615/input/zlecenia.csv pobrane/zlecenia.csv
+[[ -s pobrane/zlecenia.csv ]] || { echo "BŁĄD: nie pobrano próbki z S3"; exit 1; }
 python3 skrypty/analiza.py pobrane/zlecenia.csv "$URL" wyniki/lab6-wyniki.csv

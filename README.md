@@ -43,7 +43,7 @@ Autor: Bartosz Dainowski (91615) · praca indywidualna
 
 ## API — ustalenia
 
-- `apiVersion`: tekst, obecna wartość `"1.0"`.
+- `apiVersion`: tekst — wersja działającego kodu API (stała `API_VERSION`), `"1.0"` do lab. 6, `"1.1"` od wdrożenia z GitHub Actions w lab. 7.
 - Stany: `DRAFT` (lab 4) → `PENDING` → `COMPLETED`; nowe zlecenie od lab. 5: `PENDING` → `COMPLETED`.
 - `POST` nowego zlecenia: zapis `PENDING`, wysyłka do SQS, **`202`** dopiero po potwierdzeniu wysyłki. Gdy wysyłka się nie uda: **`503`**, rekord zostaje `PENDING`, ponowienie z tym samym ID wysyła komunikat jeszcze raz.
 - Ponowienie z tym samym ID i tymi samymi danymi: `PENDING` → `202` (ponowna wysyłka), `DRAFT` → przejście do `PENDING` i `202`, `COMPLETED` → **`200` z zachowanym wynikiem** (bez wysyłki). Inne dane → `409`, rekord bez zmian.
