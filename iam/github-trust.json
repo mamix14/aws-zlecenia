@@ -9,7 +9,7 @@
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:mamix14/aws-zlecenia:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:sub": "repo:mamix14@57680808/aws-zlecenia@1464632685:ref:refs/heads/main"
         }
       }
     }

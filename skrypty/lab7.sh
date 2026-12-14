@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Lab 7 — infrastruktura CD: prywatne repozytorium ECR, dostawca OIDC GitHub, rola wdrożeniowa.
+# Zaufanie: format "immutable subject" GitHub (login@id/repo@id) — zmiana nazwy repo nie przejmie roli.
 # Rola wdrożeniowa jest osobna od ról wykonawczych funkcji (bd91615-api-lambda, bd91615-worker-lambda).
 # CEL=aws ./skrypty/lab7.sh
 set -euo pipefail
