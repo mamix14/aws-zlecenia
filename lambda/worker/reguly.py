@@ -19,6 +19,6 @@ def decide(sku, quantity, dostepnosc=None):
     stan = DOSTEPNOSC if dostepnosc is None else dostepnosc
     if sku not in stan:
         return {"decision": "REJECTED", "reason": UNKNOWN_SKU}
-    if quantity <= stan[sku]:
+    if quantity < stan[sku]:
         return {"decision": "APPROVED", "reason": IN_STOCK}
     return {"decision": "REJECTED", "reason": OUT_OF_STOCK}
