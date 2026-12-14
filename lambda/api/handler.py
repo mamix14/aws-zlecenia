@@ -2,6 +2,10 @@
 
 Stan zleceń w DynamoDB, klucz partycji `requestId`.
 Lab 4: nowe poprawne zlecenie zapisywane jako szkic DRAFT (201).
+Lab 5: zlecenie zapisywane jako PENDING i wysyłane do SQS; 202 dopiero po
+potwierdzonej wysyłce, 503 gdy wysyłka się nie powiodła (rekord zostaje PENDING,
+ponowienie z tym samym ID wysyła komunikat jeszcze raz). Wynik liczy funkcja
+przetwarzająca (lambda/worker), GET pokazuje COMPLETED z decyzją.
 """
 import base64
 import json
@@ -14,6 +18,7 @@ from botocore.exceptions import ClientError
 
 API_VERSION = "1.0"
 TABLE_NAME = os.environ["TABLE_NAME"]
+QUEUE_URL = os.environ.get("QUEUE_URL", "")
 SCENARIOS = {"normal", "transient_once"}
 TOP_FIELDS = {"requestId", "scenario", "payload"}
 PAYLOAD_FIELDS = {"sku", "quantity"}
@@ -22,6 +27,7 @@ _kw = {}
 if os.environ.get("AWS_ENDPOINT_URL"):  # LocalStack wstrzykuje własny endpoint
     _kw["endpoint_url"] = os.environ["AWS_ENDPOINT_URL"]
 table = boto3.resource("dynamodb", **_kw).Table(TABLE_NAME)
+sqs = boto3.client("sqs", **_kw)
 
 
 class BadRequest(Exception):
@@ -101,6 +107,31 @@ def status_url(event, request_id):
     return f"{proto}://{host}{prefix}/requests/{request_id}"
 
 
+def send_to_queue(request_id):
+    """Wysyła minimalny komunikat {"requestId": ...}. Zwraca True po potwierdzeniu SQS."""
+    try:
+        resp = sqs.send_message(QueueUrl=QUEUE_URL,
+                                MessageBody=json.dumps({"requestId": request_id}))
+        log(request_id, "POST", "ENQUEUED", stage="wyslanie_do_kolejki",
+            messageId=resp.get("MessageId"))
+        return True
+    except Exception as e:  # brak potwierdzenia = traktujemy jak niewysłane
+        log(request_id, "POST", "ENQUEUE_FAILED", stage="wyslanie_do_kolejki",
+            error=type(e).__name__)
+        return False
+
+
+def accepted_or_unavailable(request_id, url):
+    """202 po potwierdzonej wysyłce, inaczej 503 — rekord PENDING czeka na ponowienie."""
+    if send_to_queue(request_id):
+        log(request_id, "POST", "ACCEPTED_202", stage="przyjecie")
+        return respond(202, {"requestId": request_id, "status": "PENDING", "statusUrl": url})
+    log(request_id, "POST", "UNAVAILABLE_503", stage="przyjecie")
+    return respond(503, {"error": "kolejka niedostępna",
+                         "detail": "zlecenie zapisane jako PENDING; ponów POST z tym samym requestId",
+                         "requestId": request_id})
+
+
 def create_request(event):
     raw = event.get("body") or ""
     if event.get("isBase64Encoded"):
@@ -125,26 +156,46 @@ def create_request(event):
         # Zapis warunkowy: rekord powstaje tylko pod wolnym kluczem.
         # Dwa równoczesne POST z tym samym ID — wygrywa jeden, drugi trafia niżej.
         table.put_item(
-            Item={"requestId": request_id, "status": "DRAFT", "scenario": scenario,
+            Item={"requestId": request_id, "status": "PENDING", "scenario": scenario,
                   "payload": payload, "fingerprint": fp, "apiVersion": API_VERSION,
                   "createdAt": now},
             ConditionExpression="attribute_not_exists(requestId)",
         )
+        log(request_id, "POST", "PENDING_SAVED", stage="zapis_stanu")
+        return accepted_or_unavailable(request_id, url)
     except ClientError as e:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
-        existing = table.get_item(Key={"requestId": request_id}, ConsistentRead=True).get("Item")
-        if existing and existing.get("fingerprint") == fp:
-            log(request_id, "POST", "DRAFT_EXISTS_200")
-            return respond(200, {"requestId": request_id, "status": existing["status"],
-                                 "statusUrl": url})
+
+    existing = table.get_item(Key={"requestId": request_id}, ConsistentRead=True).get("Item")
+    if not existing or existing.get("fingerprint") != fp:
         log(request_id, "POST", "CONFLICT_409")
         return respond(409, {"error": "konflikt",
                              "detail": "zlecenie o tym requestId istnieje z innymi danymi; zachowano poprzedni zapis",
                              "requestId": request_id})
 
-    log(request_id, "POST", "DRAFT_CREATED_201")
-    return respond(201, {"requestId": request_id, "status": "DRAFT", "statusUrl": url})
+    status = existing["status"]
+    if status == "COMPLETED":
+        # Ponowienie zakończonego zlecenia: zwracamy zachowany wynik, nic nie wysyłamy.
+        log(request_id, "POST", "COMPLETED_200", stage="ponowienie")
+        return respond(200, {"requestId": request_id, "status": "COMPLETED",
+                             "result": existing.get("result"), "statusUrl": url})
+    if status == "DRAFT":
+        # Szkic z lab. 4: przejście DRAFT -> PENDING tylko raz (warunek na stan).
+        try:
+            table.update_item(Key={"requestId": request_id},
+                              UpdateExpression="SET #s = :p, pendingAt = :t",
+                              ConditionExpression="#s = :d",
+                              ExpressionAttributeNames={"#s": "status"},
+                              ExpressionAttributeValues={":p": "PENDING", ":d": "DRAFT", ":t": now})
+            log(request_id, "POST", "DRAFT_TO_PENDING", stage="zapis_stanu")
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise  # ktoś inny już przestawił stan — dalej jak dla PENDING
+    # PENDING: poprzednia wysyłka mogła się nie udać (503) — wysyłamy ponownie.
+    # Podwójny komunikat jest bezpieczny, bo funkcja przetwarzająca jest idempotentna.
+    log(request_id, "POST", "PENDING_RETRY", stage="ponowienie")
+    return accepted_or_unavailable(request_id, url)
 
 
 def get_request(event):

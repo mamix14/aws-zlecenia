@@ -26,17 +26,32 @@ Autor: Bartosz Dainowski (91615) · praca indywidualna
 | Rola wykonawcza Lambda API | `bd91615-api-lambda` (polityka inline `tabela-i-logi`) | 4 |
 | Funkcja Lambda API | `bd91615-api` (`lambda/api/handler.py`) | 4 |
 | HTTP API | `bd91615-zlecenia-api`: `POST /requests`, `GET /requests/{id}` | 4 |
+| Kolejka SQS (standardowa) | `bd91615-zlecenia-kolejka` (visibility 60 s, DLQ po 5 odbiorach) | 5 |
+| Kolejka martwych wiadomości | `bd91615-zlecenia-dlq` | 5 |
+| Rola wykonawcza Lambda przetwarzającej | `bd91615-worker-lambda` (polityka inline `kolejka-stan-logi`) | 5 |
+| Funkcja Lambda przetwarzająca | `bd91615-worker` (`lambda/worker/handler.py`, timeout 10 s) | 5 |
+| Powiązanie SQS → Lambda | event source mapping, partia 5, `ReportBatchItemFailures` | 5 |
+
+Środowisko: prawdziwe AWS, konto własne, region `eu-central-1` (od lab. 5; skrypty działają też na LocalStack).
 
 ## Tożsamości
 
-- **Wdrażająca (admin)** — przygotowuje bucket, wgrywa pliki, tworzy role. W LocalStack: `arn:aws:iam::000000000000:root`.
+- **Wdrażająca (admin)** — przygotowuje zasoby i role. W AWS: użytkownik IAM `bartek-admin` (sesja przez `aws login`, bez stałych kluczy na dysku); konto główne tylko do rozliczeń. W LocalStack: `arn:aws:iam::000000000000:root`.
+- **API** — `bd91615-api-lambda`: `PutItem`/`GetItem`/`UpdateItem` na tabeli, `sqs:SendMessage` tylko na `bd91615-zlecenia-kolejka`, logi własnej funkcji.
+- **Przetwarzanie** — `bd91615-worker-lambda`: `ReceiveMessage`/`DeleteMessage`/`GetQueueAttributes` na własnej kolejce, `GetItem`/`UpdateItem` na tabeli, logi własnej funkcji.
 - **Czytelnik** — `bd91615-czytelnik-input`, wyłącznie `s3:GetObject` na `bd91615-zlecenia-dane/bd91615/input/*`. Bez `s3:ListBucket`: plik jest odczytywany pod znanym kluczem, więc listowanie nie jest potrzebne (zasada najmniejszych uprawnień).
 
 ## API — ustalenia
 
 - `apiVersion`: tekst, obecna wartość `"1.0"`.
-- Stany: `DRAFT` (lab 4), dalej `PENDING`, `COMPLETED`.
-- Ponowienie z tym samym ID i tymi samymi danymi → `200` (jeden szkic); inne dane → `409`, rekord bez zmian.
+- Stany: `DRAFT` (lab 4) → `PENDING` → `COMPLETED`; nowe zlecenie od lab. 5: `PENDING` → `COMPLETED`.
+- `POST` nowego zlecenia: zapis `PENDING`, wysyłka do SQS, **`202`** dopiero po potwierdzeniu wysyłki. Gdy wysyłka się nie uda: **`503`**, rekord zostaje `PENDING`, ponowienie z tym samym ID wysyła komunikat jeszcze raz.
+- Ponowienie z tym samym ID i tymi samymi danymi: `PENDING` → `202` (ponowna wysyłka), `DRAFT` → przejście do `PENDING` i `202`, `COMPLETED` → **`200` z zachowanym wynikiem** (bez wysyłki). Inne dane → `409`, rekord bez zmian.
+- Komunikat w kolejce (minimalny): `{"requestId": "<uuid>"}` — dane zlecenia funkcja czyta z tabeli, ten sam `requestId` w rekordzie, komunikacie, logach i odpowiedzi.
+- Decyzja (lab. 5, prosta): `quantity <= 5` → `APPROVED`, większa → `REJECTED`. `GET` dla `COMPLETED` zwraca `result: {decision, reason}`.
+- Idempotencja przetwarzania: wynik zapisywany warunkowo (`status = PENDING`). Powtórne dostarczenie widzi `COMPLETED` i pomija zapis (`ALREADY_COMPLETED_SKIPPED`); wyścig dwóch wywołań kończy się jednym zapisem (`WRITE_SKIPPED_CONDITION`).
+- Błąd jednego rekordu w partii: funkcja zwraca `batchItemFailures` — do kolejki wraca tylko ten rekord, pozostałe są usuwane; po 5 nieudanych odbiorach wiadomość trafia do DLQ.
+- Logi (JSON): `requestId`, `stage` (`przyjecie`, `wyslanie_do_kolejki`, `start_przetwarzania`, `odczyt_stanu`, `zapis_decyzji`) i `outcome`.
 - Przykładowe żądanie (nadaj nowe `requestId`):
 
 ```bash
@@ -54,6 +69,9 @@ python3 -m venv .venv && .venv/bin/pip install awscli
 ./skrypty/lab3.sh
 ./skrypty/lab4.sh          # API; adres trafia do .api-url (CEL=aws ./skrypty/lab4.sh → prawdziwe AWS)
 ./skrypty/lab4-proby.sh    # próby HTTP
+./skrypty/lab5.sh          # kolejka + funkcja przetwarzająca + powiązanie
+./skrypty/lab5-proby.sh    # wstrzymanie/wznowienie, ponowienia, powtórne dostarczenie, 503
+# prawdziwe AWS: aws login --profile bd91615, potem CEL=aws przed każdym skryptem
 ```
 
 ## Laboratoria
@@ -62,3 +80,4 @@ python3 -m venv .venv && .venv/bin/pip install awscli
 | --- | --- | --- |
 | 3. IAM i prywatne S3 | próbka na S3, odczyt dozwolony i odmówiony | [dowody/03-iam-s3.md](dowody/03-iam-s3.md) |
 | 4. HTTP API i DynamoDB | szkic `DRAFT` zapisany przez `POST`, odczyt `GET`, 200/409/400/404 | [dowody/04-api-dynamodb.md](dowody/04-api-dynamodb.md) |
+| 5. SQS i Lambda przetwarzająca | `202`+`PENDING` przy wstrzymanym konsumencie, `COMPLETED` po wznowieniu, ponowienia `200`, powtórne dostarczenie bez drugiego zapisu, `503` | [dowody/05-sqs-lambda.md](dowody/05-sqs-lambda.md) |
