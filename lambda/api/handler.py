@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 import boto3
 from botocore.exceptions import ClientError
 
-API_VERSION = "1.0"
+API_VERSION = "1.1"
 TABLE_NAME = os.environ["TABLE_NAME"]
 QUEUE_URL = os.environ.get("QUEUE_URL", "")
 SCENARIOS = {"normal", "transient_once"}

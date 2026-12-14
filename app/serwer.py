@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import reguly
 
-APP_VERSION = "1.0"
+APP_VERSION = "2.0"
 GIT_SHA = os.environ.get("GIT_SHA", "local")
 
 
