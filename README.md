@@ -31,6 +31,9 @@ Autor: Bartosz Dainowski (91615) · praca indywidualna
 | Rola wykonawcza Lambda przetwarzającej | `bd91615-worker-lambda` (polityka inline `kolejka-stan-logi`) | 5 |
 | Funkcja Lambda przetwarzająca | `bd91615-worker` (`lambda/worker/handler.py`, timeout 10 s) | 5 |
 | Powiązanie SQS → Lambda | event source mapping, partia 5, `ReportBatchItemFailures` | 5 |
+| Repozytorium ECR (prywatne) | `bd91615-reguly` (tagi niezmienne `sha-<commit>`, skan przy push) | 7 |
+| Dostawca OIDC | `token.actions.githubusercontent.com` | 7 |
+| Rola wdrożeniowa GitHub Actions | `bd91615-github-deploy` (polityka inline `lambda-api-i-ecr`) | 7 |
 
 Środowisko: prawdziwe AWS, konto własne, region `eu-central-1` (od lab. 5; skrypty działają też na LocalStack).
 
@@ -38,6 +41,7 @@ Autor: Bartosz Dainowski (91615) · praca indywidualna
 
 - **Wdrażająca (admin)** — przygotowuje zasoby i role. W AWS: użytkownik IAM `bartek-admin` (sesja przez `aws login`, bez stałych kluczy na dysku); konto główne tylko do rozliczeń. W LocalStack: `arn:aws:iam::000000000000:root`.
 - **API** — `bd91615-api-lambda`: `PutItem`/`GetItem`/`UpdateItem` na tabeli, `sqs:SendMessage` tylko na `bd91615-zlecenia-kolejka`, logi własnej funkcji.
+- **Wdrożeniowa (GitHub Actions)** — `bd91615-github-deploy`, przyjmowana przez OIDC tylko z tego repozytorium i gałęzi `main`: aktualizacja kodu `bd91615-api` i publikacja obrazów w `bd91615-reguly`.
 - **Przetwarzanie** — `bd91615-worker-lambda`: `ReceiveMessage`/`DeleteMessage`/`GetQueueAttributes` na własnej kolejce, `GetItem`/`UpdateItem` na tabeli, logi własnej funkcji.
 - **Czytelnik** — `bd91615-czytelnik-input`, wyłącznie `s3:GetObject` na `bd91615-zlecenia-dane/bd91615/input/*`. Bez `s3:ListBucket`: plik jest odczytywany pod znanym kluczem, więc listowanie nie jest potrzebne (zasada najmniejszych uprawnień).
 
@@ -74,6 +78,8 @@ python3 -m venv .venv && .venv/bin/pip install awscli
 ./skrypty/lab5-proby.sh    # wstrzymanie/wznowienie, ponowienia, powtórne dostarczenie, 503
 python3 -m unittest discover -s tests -v   # testy lokalne modułu reguł
 ./skrypty/lab6.sh          # wdrożenie reguł, 3 kontrolowane przypadki, analiza próbki z S3
+./skrypty/lab7.sh          # ECR + OIDC + rola wdrożeniowa; dalej wdraża GitHub Actions po zmianie na main
+docker build -t reguly . && docker run -p 8080:8080 reguly   # interfejs HTTP: POST /decide, GET /health
 # prawdziwe AWS: aws login --profile bd91615, potem CEL=aws przed każdym skryptem
 ```
 
@@ -85,3 +91,4 @@ python3 -m unittest discover -s tests -v   # testy lokalne modułu reguł
 | 4. HTTP API i DynamoDB | szkic `DRAFT` zapisany przez `POST`, odczyt `GET`, 200/409/400/404 | [dowody/04-api-dynamodb.md](dowody/04-api-dynamodb.md) |
 | 5. SQS i Lambda przetwarzająca | `202`+`PENDING` przy wstrzymanym konsumencie, `COMPLETED` po wznowieniu, ponowienia `200`, powtórne dostarczenie bez drugiego zapisu, `503` | [dowody/05-sqs-lambda.md](dowody/05-sqs-lambda.md) |
 | 6. Reguły i analiza | moduł reguł + testy, zatwierdzenie / odrzucenie / awaria przejściowa, odsetki odrzuceń 25% / 75% / 0% | [dowody/06-reguly-analiza.md](dowody/06-reguly-analiza.md) |
+| 7. Docker i GitHub Actions | testy na PR, wdrożenie Lambdy API i obrazu do ECR przez OIDC, `apiVersion` 1.0 → 1.1 | [dowody/07-docker-cicd.md](dowody/07-docker-cicd.md) |
