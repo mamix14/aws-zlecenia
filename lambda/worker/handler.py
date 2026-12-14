@@ -1,9 +1,11 @@
 """Lambda przetwarzająca — odbiera zlecenia z SQS (wariant: zamówienia).
 
 Komunikat w kolejce: {"requestId": "<uuid>"} — dane zlecenia czytamy z DynamoDB.
-Decyzja (prosta, przewidywalna; pełne reguły na lab. 6):
-    quantity <= MAX_QUANTITY  -> APPROVED
-    quantity >  MAX_QUANTITY  -> REJECTED
+Decyzja: moduł reguly.py (czysta funkcja, testowana lokalnie w tests/).
+Awaria przejściowa (scenario=transient_once): licznik prób `attempts` w DynamoDB
+(atomowe ADD). Pierwsza próba kończy się kontrolowanym błędem -> rekord wraca
+do kolejki po visibility timeout; kolejna próba (także w innym środowisku
+wykonawczym Lambdy) widzi attempts >= 2 i stosuje zwykłe reguły.
 Idempotencja: wynik zapisujemy warunkowo tylko przy stanie PENDING. Powtórne
 dostarczenie tej samej wiadomości trafia na COMPLETED i pomija drugi zapis.
 Błędy partii: ReportBatchItemFailures — do kolejki wraca tylko rekord z błędem,
@@ -16,8 +18,9 @@ from datetime import datetime, timezone
 import boto3
 from botocore.exceptions import ClientError
 
+import reguly
+
 TABLE_NAME = os.environ["TABLE_NAME"]
-MAX_QUANTITY = int(os.environ.get("MAX_QUANTITY", "5"))
 
 _kw = {}
 if os.environ.get("AWS_ENDPOINT_URL"):
@@ -30,11 +33,18 @@ def log(request_id, stage, outcome, **extra):
                       "outcome": outcome, **extra}, ensure_ascii=False))
 
 
-def decide(item):
-    quantity = int(item["payload"]["quantity"])
-    if quantity <= MAX_QUANTITY:
-        return {"decision": "APPROVED", "reason": f"quantity {quantity} <= {MAX_QUANTITY}"}
-    return {"decision": "REJECTED", "reason": f"quantity {quantity} > {MAX_QUANTITY}"}
+class TransientError(Exception):
+    """Kontrolowany błąd pierwszej próby dla scenario=transient_once."""
+
+
+def next_attempt(request_id):
+    """Atomowo zwiększa licznik prób zlecenia i zwraca jego nową wartość."""
+    resp = table.update_item(Key={"requestId": request_id},
+                             UpdateExpression="ADD attempts :one",
+                             ConditionExpression="attribute_exists(requestId)",
+                             ExpressionAttributeValues={":one": 1},
+                             ReturnValues="UPDATED_NEW")
+    return int(resp["Attributes"]["attempts"])
 
 
 def process(record):
@@ -52,7 +62,14 @@ def process(record):
             decision=item.get("result", {}).get("decision"))
         return
 
-    result = decide(item)
+    attempt = next_attempt(request_id)
+    if item.get("scenario") == "transient_once" and attempt == 1:
+        log(request_id, "proba_wykonania", "TRANSIENT_FAILURE", attempt=attempt)
+        raise TransientError(f"kontrolowana awaria przejściowa, próba {attempt}")
+    log(request_id, "proba_wykonania", "ATTEMPT", attempt=attempt)
+
+    p = item["payload"]
+    result = reguly.decide(p["sku"], int(p["quantity"]))
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
         table.update_item(
@@ -68,7 +85,8 @@ def process(record):
         # Równoległe wywołanie zdążyło zapisać wynik — nasz zapis pominięty.
         log(request_id, "zapis_decyzji", "WRITE_SKIPPED_CONDITION")
         return
-    log(request_id, "zapis_decyzji", "COMPLETED", decision=result["decision"])
+    log(request_id, "zapis_decyzji", "COMPLETED", decision=result["decision"],
+        reason=result["reason"], attempt=attempt)
 
 
 def handler(event, context):
@@ -78,6 +96,7 @@ def handler(event, context):
             process(record)
         except Exception as e:  # błąd jednego rekordu nie blokuje reszty partii
             print(json.dumps({"operation": "WORKER", "stage": "blad_rekordu",
+                              "transient": isinstance(e, TransientError),
                               "messageId": record.get("messageId"),
                               "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
             failures.append({"itemIdentifier": record["messageId"]})

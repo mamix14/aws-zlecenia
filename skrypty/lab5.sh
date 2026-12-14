@@ -77,7 +77,7 @@ echo "$ROLA_W_ARN"
 
 echo "### 5. Funkcja przetwarzająca $FUNKCJA_W (timeout ${TIMEOUT_W}s < visibility ${VISIBILITY}s)"
 rm -f /tmp/bd91615-worker.zip
-(cd lambda/worker && zip -q /tmp/bd91615-worker.zip handler.py)
+(cd lambda/worker && zip -q /tmp/bd91615-worker.zip handler.py reguly.py)
 if $AWS lambda get-function --function-name $FUNKCJA_W >/dev/null 2>&1; then
   $AWS lambda update-function-code --function-name $FUNKCJA_W \
     --zip-file fileb:///tmp/bd91615-worker.zip >/dev/null
@@ -86,7 +86,7 @@ else
   $AWS lambda create-function --function-name $FUNKCJA_W \
     --runtime python3.12 --handler handler.handler --timeout $TIMEOUT_W \
     --role "$ROLA_W_ARN" --zip-file fileb:///tmp/bd91615-worker.zip \
-    --environment "Variables={TABLE_NAME=$TABELA,MAX_QUANTITY=5}" \
+    --environment "Variables={TABLE_NAME=$TABELA}" \
     --tags "$TAGI_KV" >/dev/null
 fi
 $AWS lambda wait function-active-v2 --function-name $FUNKCJA_W

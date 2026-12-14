@@ -48,7 +48,8 @@ Autor: Bartosz Dainowski (91615) · praca indywidualna
 - `POST` nowego zlecenia: zapis `PENDING`, wysyłka do SQS, **`202`** dopiero po potwierdzeniu wysyłki. Gdy wysyłka się nie uda: **`503`**, rekord zostaje `PENDING`, ponowienie z tym samym ID wysyła komunikat jeszcze raz.
 - Ponowienie z tym samym ID i tymi samymi danymi: `PENDING` → `202` (ponowna wysyłka), `DRAFT` → przejście do `PENDING` i `202`, `COMPLETED` → **`200` z zachowanym wynikiem** (bez wysyłki). Inne dane → `409`, rekord bez zmian.
 - Komunikat w kolejce (minimalny): `{"requestId": "<uuid>"}` — dane zlecenia funkcja czyta z tabeli, ten sam `requestId` w rekordzie, komunikacie, logach i odpowiedzi.
-- Decyzja (lab. 5, prosta): `quantity <= 5` → `APPROVED`, większa → `REJECTED`. `GET` dla `COMPLETED` zwraca `result: {decision, reason}`.
+- Decyzja (od lab. 6, moduł `lambda/worker/reguly.py`): migawka dostępności SKU-A = 5, SKU-B = 2, wspólna dla wszystkich zleceń. `GET` dla `COMPLETED` zwraca `result: {decision, reason}`. Kody `reason`: `IN_STOCK` (`APPROVED`, ilość do limitu włącznie), `OUT_OF_STOCK` (`REJECTED`, ilość ponad limit), `UNKNOWN_SKU` (`REJECTED`, produkt spoza migawki).
+- `scenario=transient_once`: pierwsza próba kończy się kontrolowanym błędem (licznik `attempts` w DynamoDB, atomowe `ADD`), rekord wraca do kolejki po visibility timeout, druga próba stosuje zwykłe reguły. Błąd przejściowy nie jest odrzuceniem.
 - Idempotencja przetwarzania: wynik zapisywany warunkowo (`status = PENDING`). Powtórne dostarczenie widzi `COMPLETED` i pomija zapis (`ALREADY_COMPLETED_SKIPPED`); wyścig dwóch wywołań kończy się jednym zapisem (`WRITE_SKIPPED_CONDITION`).
 - Błąd jednego rekordu w partii: funkcja zwraca `batchItemFailures` — do kolejki wraca tylko ten rekord, pozostałe są usuwane; po 5 nieudanych odbiorach wiadomość trafia do DLQ.
 - Logi (JSON): `requestId`, `stage` (`przyjecie`, `wyslanie_do_kolejki`, `start_przetwarzania`, `odczyt_stanu`, `zapis_decyzji`) i `outcome`.
@@ -71,6 +72,8 @@ python3 -m venv .venv && .venv/bin/pip install awscli
 ./skrypty/lab4-proby.sh    # próby HTTP
 ./skrypty/lab5.sh          # kolejka + funkcja przetwarzająca + powiązanie
 ./skrypty/lab5-proby.sh    # wstrzymanie/wznowienie, ponowienia, powtórne dostarczenie, 503
+python3 -m unittest discover -s tests -v   # testy lokalne modułu reguł
+./skrypty/lab6.sh          # wdrożenie reguł, 3 kontrolowane przypadki, analiza próbki z S3
 # prawdziwe AWS: aws login --profile bd91615, potem CEL=aws przed każdym skryptem
 ```
 
@@ -81,3 +84,4 @@ python3 -m venv .venv && .venv/bin/pip install awscli
 | 3. IAM i prywatne S3 | próbka na S3, odczyt dozwolony i odmówiony | [dowody/03-iam-s3.md](dowody/03-iam-s3.md) |
 | 4. HTTP API i DynamoDB | szkic `DRAFT` zapisany przez `POST`, odczyt `GET`, 200/409/400/404 | [dowody/04-api-dynamodb.md](dowody/04-api-dynamodb.md) |
 | 5. SQS i Lambda przetwarzająca | `202`+`PENDING` przy wstrzymanym konsumencie, `COMPLETED` po wznowieniu, ponowienia `200`, powtórne dostarczenie bez drugiego zapisu, `503` | [dowody/05-sqs-lambda.md](dowody/05-sqs-lambda.md) |
+| 6. Reguły i analiza | moduł reguł + testy, zatwierdzenie / odrzucenie / awaria przejściowa, odsetki odrzuceń 25% / 75% / 0% | [dowody/06-reguly-analiza.md](dowody/06-reguly-analiza.md) |
