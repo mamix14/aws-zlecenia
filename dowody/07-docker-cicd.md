@@ -11,9 +11,21 @@ Prawdziwe AWS, region eu-central-1, 2026-12-14. Workflow: [.github/workflows/ci-
 
 Obrazy w prywatnym ECR (tag = pełny SHA commita, tagi niezmienne, obraz amd64 + arm64):
 
-| Wersja aplikacji | Tag | Digest (indeks) |
-| --- | --- | --- |
-| 1.0 (bazowy) | `331195025345.dkr.ecr.eu-central-1.amazonaws.com/bd91615-regulya-4b7e0cf571fb0beaf0fdc7d61accfb7a178e40b4` | `sha256:667f7234f897698d993abc851bb8a1651cf13503defb52b27c568f5675a7acee` |
+| Wersja aplikacji | Obraz (tag) | Digest (indeks) | Przebieg |
+| --- | --- | --- | --- |
+| 1.0 (bazowy) | `331195025345.dkr.ecr.eu-central-1.amazonaws.com/bd91615-reguly:sha-8590bc7da071f1a3e5d107506f8d275adae693b7` | `sha256:fd90c760392fe85bbfa663092870fe36fbf6aebb503666b1649b39e3dbf4cf9f` | 49404554189 |
+| 2.0 | `331195025345.dkr.ecr.eu-central-1.amazonaws.com/bd91615-reguly:sha-4b7e0cf571fb0beaf0fdc7d61accfb7a178e40b4` | `sha256:667f7234f897698d993abc851bb8a1651cf13503defb52b27c568f5675a7acee` | 49404922073 |
+
+Oba obrazy pobrane z ECR (`docker pull`) i uruchomione lokalnie — rozróżnialna odpowiedź HTTP, ta sama decyzja:
+
+```text
+$ docker run 331195025345.dkr.ecr.eu-central-1.amazonaws.com/bd91615-reguly:sha-8590bc7da071f1a3e5d107506f8d275adae693b7
+$ curl -X POST localhost:8080/decide -d '{"sku":"SKU-B","quantity":2}'
+{"decision": "APPROVED", "reason": "IN_STOCK", "version": "1.0", "commit": "8590bc7da071f1a3e5d107506f8d275adae693b7"}
+$ docker run 331195025345.dkr.ecr.eu-central-1.amazonaws.com/bd91615-reguly:sha-4b7e0cf571fb0beaf0fdc7d61accfb7a178e40b4
+$ curl -X POST localhost:8080/decide -d '{"sku":"SKU-B","quantity":2}'
+{"decision": "APPROVED", "reason": "IN_STOCK", "version": "2.0", "commit": "4b7e0cf571fb0beaf0fdc7d61accfb7a178e40b4"}
+```
 
 ## Dowód 2 — odpowiedzi HTTP przed wdrożeniem i po nim (to samo ID, ten sam adres)
 
@@ -24,7 +36,7 @@ Obrazy w prywatnym ECR (tag = pełny SHA commita, tagi niezmienne, obraz amd64 +
 {"requestId": "604cf59b-00f7-400d-8943-0589b496f28f", "status": "COMPLETED", "apiVersion": "1.1", "result": {"decision": "APPROVED", "reason": "quantity 3 <= 5"}} HTTP 200
 ```
 
-`apiVersion` zmienia się z `1.0` na `1.1`, wynik zlecenia (`result`) zostaje bez zmian.
+`apiVersion` zmienia się z `1.0` na `1.1`, wynik zlecenia (`result`) zostaje bez zmian. To zlecenie zakończono w lab. 5, przed wprowadzeniem kodów przyczyn z lab. 6, dlatego `reason` ma jeszcze opisową postać; zapisany wynik nie jest przeliczany.
 
 ## CI na pull requestach
 

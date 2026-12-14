@@ -80,6 +80,10 @@ python3 -m unittest discover -s tests -v   # testy lokalne modułu reguł
 ./skrypty/lab6.sh          # wdrożenie reguł, 3 kontrolowane przypadki, analiza próbki z S3
 ./skrypty/lab7.sh          # ECR + OIDC + rola wdrożeniowa; dalej wdraża GitHub Actions po zmianie na main
 docker build -t reguly . && docker run -p 8080:8080 reguly   # interfejs HTTP: POST /decide, GET /health
+# obrazy z ECR (dla lokalnego klastra: pobrać, potem `kind load docker-image <obraz>`):
+aws ecr get-login-password | docker login -u AWS --password-stdin 331195025345.dkr.ecr.eu-central-1.amazonaws.com
+docker pull 331195025345.dkr.ecr.eu-central-1.amazonaws.com/bd91615-reguly:sha-8590bc7da071f1a3e5d107506f8d275adae693b7  # wersja 1.0
+docker pull 331195025345.dkr.ecr.eu-central-1.amazonaws.com/bd91615-reguly:sha-4b7e0cf571fb0beaf0fdc7d61accfb7a178e40b4  # wersja 2.0
 # prawdziwe AWS: aws login --profile bd91615, potem CEL=aws przed każdym skryptem
 ```
 

@@ -25,6 +25,9 @@ def http(method, path, body=None):
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
+    except (urllib.error.URLError, TimeoutError) as e:  # sieć — wiersz zostanie odczytany w kolejnej rundzie
+        print(f"  błąd sieci {method} {path}: {e}")
+        return 0, {}
 
 
 with open(probka, newline="") as f:

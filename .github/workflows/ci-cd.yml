@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# jedno wdrożenie naraz; nowszy push na main czeka, aż skończy się poprzedni
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   AWS_REGION: eu-central-1
   ROLE_ARN: arn:aws:iam::331195025345:role/bd91615-github-deploy
@@ -47,15 +52,6 @@ jobs:
           role-to-assume: ${{ env.ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Aktualizacja istniejącej Lambdy API
-        run: |
-          cd lambda/api && zip -q ../../api.zip handler.py && cd ../..
-          aws lambda update-function-code --function-name "$FUNKCJA_API" \
-            --zip-file fileb://api.zip --query '{Funkcja:FunctionName,Kod:CodeSha256}' --output json
-          aws lambda wait function-updated-v2 --function-name "$FUNKCJA_API"
-          echo "Lambda API: $(aws lambda get-function-configuration --function-name "$FUNKCJA_API" \
-            --query '[LastModified,CodeSha256]' --output text)" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Logowanie do ECR
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
@@ -73,6 +69,15 @@ jobs:
           provenance: false
           build-args: GIT_SHA=${{ github.sha }}
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:sha-${{ github.sha }}
+
+      - name: Aktualizacja istniejącej Lambdy API
+        run: |
+          cd lambda/api && zip -q ../../api.zip handler.py && cd ../..
+          aws lambda update-function-code --function-name "$FUNKCJA_API" \
+            --zip-file fileb://api.zip --query '{Funkcja:FunctionName,Kod:CodeSha256}' --output json
+          aws lambda wait function-updated-v2 --function-name "$FUNKCJA_API"
+          echo "Lambda API: $(aws lambda get-function-configuration --function-name "$FUNKCJA_API" \
+            --query '[LastModified,CodeSha256]' --output text)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Podsumowanie
         run: |
