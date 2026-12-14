@@ -213,8 +213,8 @@ def get_request(event):
         return respond(404, {"error": "nie znaleziono", "requestId": request_id})
 
     log(request_id, "GET", "FOUND_200", status=item["status"])
-    body = {"requestId": request_id, "status": item["status"],
-            "apiVersion": item.get("apiVersion", API_VERSION)}
+    # apiVersion = wersja działającego kodu API (zmienia się przy wdrożeniu z CI/CD)
+    body = {"requestId": request_id, "status": item["status"], "apiVersion": API_VERSION}
     if item["status"] == "COMPLETED" and "result" in item:
         body["result"] = item["result"]
     return respond(200, body)
