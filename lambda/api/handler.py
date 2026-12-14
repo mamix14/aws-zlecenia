@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 API_VERSION = "1.1"
 TABLE_NAME = os.environ["TABLE_NAME"]
@@ -227,7 +227,8 @@ def handler(event, context):
             return create_request(event)
         if route == "GET /requests/{id}":
             return get_request(event)
-    except ClientError as e:  # np. throttling DynamoDB — chwilowa niedostępność, nie 500
-        log(None, route, "UNAVAILABLE_503", error=e.response["Error"]["Code"])
+    except (ClientError, BotoCoreError) as e:  # throttling, zerwane połączenie — chwilowa niedostępność, nie 500
+        code = e.response["Error"]["Code"] if isinstance(e, ClientError) else type(e).__name__
+        log(None, route, "UNAVAILABLE_503", error=code)
         return respond(503, {"error": "usługa chwilowo niedostępna", "detail": "ponów żądanie z tym samym requestId"})
     return respond(404, {"error": f"nieznana trasa {route}"})

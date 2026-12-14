@@ -48,10 +48,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/decide":
             return self._odpowiedz(404, {"error": "nieznana ścieżka"})
-        dlugosc = int(self.headers.get("Content-Length") or 0)
         try:
-            body = json.loads(self.rfile.read(dlugosc) or b"null")
-        except json.JSONDecodeError:
+            dlugosc = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(dlugosc).decode("utf-8") or "null")
+        except (ValueError, UnicodeDecodeError):  # zły nagłówek, zły JSON albo bajty spoza UTF-8
             return self._odpowiedz(400, {"error": "niepoprawny JSON"})
         self._odpowiedz(*obsluz_decide(body))
 
