@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 REGION=eu-central-1
 export AWS_DEFAULT_REGION=$REGION
 if [[ "${CEL:-localstack}" == "aws" ]]; then
+  export AWS_PROFILE=${AWS_PROFILE:-bd91615}
   AWS="aws"
 else
   export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test

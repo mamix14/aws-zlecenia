@@ -3,7 +3,7 @@
   "Statement": [
     {
       "Effect": "Allow",
-      "Principal": {"AWS": "arn:aws:iam::000000000000:root"},
+      "Principal": {"AWS": "arn:aws:iam::ACCOUNT_ID:root"},
       "Action": "sts:AssumeRole"
     }
   ]
