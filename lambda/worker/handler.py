@@ -95,7 +95,11 @@ def handler(event, context):
         try:
             process(record)
         except Exception as e:  # błąd jednego rekordu nie blokuje reszty partii
-            print(json.dumps({"operation": "WORKER", "stage": "blad_rekordu",
+            try:
+                rid = json.loads(record.get("body") or "{}").get("requestId")
+            except (ValueError, AttributeError):
+                rid = None
+            print(json.dumps({"requestId": rid, "operation": "WORKER", "stage": "blad_rekordu",
                               "transient": isinstance(e, TransientError),
                               "messageId": record.get("messageId"),
                               "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))

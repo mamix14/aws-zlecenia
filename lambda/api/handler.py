@@ -222,8 +222,12 @@ def get_request(event):
 
 def handler(event, context):
     route = event.get("routeKey", "")
-    if route == "POST /requests":
-        return create_request(event)
-    if route == "GET /requests/{id}":
-        return get_request(event)
+    try:
+        if route == "POST /requests":
+            return create_request(event)
+        if route == "GET /requests/{id}":
+            return get_request(event)
+    except ClientError as e:  # np. throttling DynamoDB — chwilowa niedostępność, nie 500
+        log(None, route, "UNAVAILABLE_503", error=e.response["Error"]["Code"])
+        return respond(503, {"error": "usługa chwilowo niedostępna", "detail": "ponów żądanie z tym samym requestId"})
     return respond(404, {"error": f"nieznana trasa {route}"})

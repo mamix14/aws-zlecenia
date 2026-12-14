@@ -40,10 +40,15 @@ echo "API: $URL"; echo "requestId: $ID"
 echo; echo "=== 1. Konsument wstrzymany: nowe zlecenie -> 202 i PENDING"
 $AWS lambda update-event-source-mapping --uuid "$MAP" --no-enabled >/dev/null
 stan_mapowania Disabled
+# Po zmianie stanu na Disabled pobieranie z kolejki wygasa jeszcze przez chwilę — odczekaj,
+# żeby nowe zlecenie na pewno nie zostało odebrane.
+echo "[$(teraz)] odczekanie 90 s po wyłączeniu powiązania"; sleep 90
 post "$(dane $ID 3)"
 get "$ID"
-sleep 15; echo "--- po 15 s nadal PENDING (nikt nie odbiera z kolejki):"
-get "$ID"
+for t in 30 60; do sleep 30; echo "--- po $t s nadal PENDING (nikt nie odbiera z kolejki):"; get "$ID"; done
+echo "--- wiadomość czeka w kolejce:"
+$AWS sqs get-queue-attributes --queue-url "$KOLEJKA_URL" --attribute-names ApproximateNumberOfMessages \
+  --query Attributes --output json
 
 echo; echo "=== 2. Wznowienie odbioru -> COMPLETED z decyzją + wpis w CloudWatch Logs"
 $AWS lambda update-event-source-mapping --uuid "$MAP" --enabled >/dev/null
